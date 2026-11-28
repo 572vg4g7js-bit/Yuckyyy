@@ -2,20 +2,21 @@
   "name": "Pocket Code Studio",
   "short_name": "Pocket Code",
   "description": "A local-first mobile coding studio.",
-  "start_url": "/",
+  "start_url": "/Yuckyyy/",
+  "scope": "/Yuckyyy/",
   "display": "standalone",
   "background_color": "#f5f2e9",
   "theme_color": "#f5f2e9",
   "orientation": "portrait",
   "icons": [
     {
-      "src": "/pocket-icon.svg",
+      "src": "/Yuckyyy/pocket-icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
     },
     {
-      "src": "/pocket-icon.png",
+      "src": "/Yuckyyy/pocket-icon.png",
       "sizes": "180x180",
       "type": "image/png",
       "purpose": "any"
