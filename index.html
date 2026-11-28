@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>My Home Screen App</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #111318;
+      color: #f3f5f8;
+    }
+    .card {
+      background: #1a1e26;
+      border: 1px solid #2b313e;
+      border-radius: 14px;
+      padding: 18px;
+    }
+    button {
+      margin-top: 12px;
+      padding: 10px 16px;
+      font-size: 16px;
+      border-radius: 10px;
+      border: 0;
+      background: #4f7cff;
+      color: #fff;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>It Works!</h1>
+    <p id="text">Your page is live and ready to add to your Home Screen.</p>
+    <button onclick="tap()">Tap Me</button>
+  </div>
+
+  <script>
+    let count = 0;
+    function tap() {
+      count += 1;
+      document.getElementById("text").textContent = "Tapped " + count + " time(s).";
+    }
+  </script>
+</body>
+</html>
