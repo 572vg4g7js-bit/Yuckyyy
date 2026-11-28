@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowLeft, Bot, Braces, ChevronRight, Circle, Code2, Download, FileCode2, FolderOpen, Play, Plus, RotateCw, Send, Terminal, Trash2, Undo2, X } from 'lucide-react';
+import { ArrowLeft, Bot, Braces, ChevronRight, Circle, Code2, Download, FileCode2, FolderOpen, KeyRound, Play, Plus, RotateCw, Send, Sparkles, Terminal, Trash2, Undo2, X } from 'lucide-react';
 
 type Mode = 'web' | 'python';
 type Project = { id: string; name: string; mode: Mode; files: Record<string, string>; updated: number };
-type ChatLine = { role: 'user' | 'agent'; text: string };
+type ChatLine = { role: 'user' | 'agent'; text: string; appliedCode?: string };
 const STORAGE_KEY = 'pocket-code-studio-projects-v1';
+const GEMINI_KEY_STORAGE = 'pocket-code-gemini-api-key';
 const webFiles = {
   'index.html': '<!doctype html>\n<html>\n<head>\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <link rel="stylesheet" href="style.css">\n</head>\n<body>\n  <main class="card">\n    <span class="eyebrow">A small experiment</span>\n    <h1>Hello, little web.</h1>\n    <p>Made on the move. Change a line and press run.</p>\n    <button id="hello">Say hello</button>\n  </main>\n  <script src="script.js"></script>\n</body>\n</html>',
   'style.css': 'body {\n  min-height: 100vh;\n  display: grid;\n  place-items: center;\n  margin: 0;\n  background: #f3efe5;\n  color: #283b37;\n  font-family: system-ui, sans-serif;\n}\n.card { max-width: 310px; padding: 30px; }\n.eyebrow { color: #478273; font-size: 11px; text-transform: uppercase; letter-spacing: .12em; }\nh1 { font-size: 34px; line-height: 1; }\nbutton { border: 0; padding: 12px 18px; border-radius: 10px; color: white; background: #397d6e; }',
@@ -26,6 +27,19 @@ function readProjects(): Project[] {
   ];
 }
 
+function readApiKey(): string {
+  try {
+    return localStorage.getItem(GEMINI_KEY_STORAGE) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function extractCodeBlock(text: string): string | null {
+  const match = text.match(/```[a-zA-Z0-9_-]*\n([\s\S]*?)```/);
+  return match ? match[1].trimEnd() : null;
+}
+
 declare global {
   interface Window { loadPyodide?: (config: { indexURL: string }) => Promise<any>; }
 }
@@ -45,9 +59,12 @@ function App() {
   const [pyReady, setPyReady] = useState(false);
   const [pythonView, setPythonView] = useState<'console' | 'agent'>('console');
   const [keyboardOpen, setKeyboardOpen] = useState(false);
-  const [chat, setChat] = useState<ChatLine[]>([{ role: 'agent', text: 'Hi. I am your local demo agent. Ask me to plan something or find a note.' }]);
+  const [apiKey, setApiKey] = useState<string>(readApiKey);
+  const [showKeyInput, setShowKeyInput] = useState<boolean>(() => !readApiKey());
+  const [agentLoading, setAgentLoading] = useState(false);
+  const [chat, setChat] = useState<ChatLine[]>([{ role: 'agent', text: 'Add your Gemini API key above, then ask me to inspect your project files, explain errors, or rewrite code.' }]);
   const [message, setMessage] = useState('');
-  const [toolLog, setToolLog] = useState<string[]>(['agent ready · local memory loaded']);
+  const [toolLog, setToolLog] = useState<string[]>(['agent ready · project context linked']);
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const previewFrameRef = useRef<HTMLIFrameElement>(null);
   const undoRef = useRef<string[]>([]);
@@ -90,6 +107,13 @@ function App() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(projects)); } catch { setToast('Local storage is full'); }
   }, [projects]);
   useEffect(() => {
+    try {
+      const trimmed = apiKey.trim();
+      if (trimmed) localStorage.setItem(GEMINI_KEY_STORAGE, trimmed);
+      else localStorage.removeItem(GEMINI_KEY_STORAGE);
+    } catch { /* ignore storage errors */ }
+  }, [apiKey]);
+  useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(''), 2200);
     return () => window.clearTimeout(timer);
@@ -131,16 +155,20 @@ function App() {
     setScreen('code');
     setConsoleLines([]);
   };
-  const updateFile = (value: string) => {
+  const updateFileContent = (targetFile: string, value: string) => {
     if (!active) return;
-    undoRef.current = [...undoRef.current.slice(-15), currentCode];
+    const previous = active.files[targetFile] ?? '';
+    undoRef.current = [...undoRef.current.slice(-15), previous];
     const id = active.id;
-    setProjects(old => old.map(project => project.id === id ? { ...project, files: { ...project.files, [fileName]: value }, updated: Date.now() } : project));
+    setProjects(old => old.map(project => project.id === id ? { ...project, files: { ...project.files, [targetFile]: value }, updated: Date.now() } : project));
+  };
+  const updateFile = (value: string) => {
+    updateFileContent(fileName, value);
   };
   const createProject = (mode: Mode, template: 'basic' | 'tools' | 'blank' = 'basic') => {
     const name = mode === 'web' ? 'Untitled web idea' : template === 'tools' ? 'Mock tool agent' : template === 'blank' ? 'Python scratchpad' : 'Rule-based agent';
-    const files: Record<string, string> = mode === 'web' ? { ...webFiles } : { 'agent.py': template === 'tools' ? toolsTemplate : template === 'blank' ? blankTemplate : agentTemplate };
-    const project: Project = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, name, mode, files, updated: Date.now() };
+    const nextFiles: Record<string, string> = mode === 'web' ? { ...webFiles } : { 'agent.py': template === 'tools' ? toolsTemplate : template === 'blank' ? blankTemplate : agentTemplate };
+    const project: Project = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, name, mode, files: nextFiles, updated: Date.now() };
     setProjects(old => [project, ...old]);
     setShowCreate(false);
     openProject(project);
@@ -223,34 +251,111 @@ function App() {
     if (active.mode === 'python') void runPython();
     else { setConsoleLines([]); setPreview(true); setPreviewKey(key => key + 1); }
   };
-  const sendMessage = () => {
-    const text = message.trim();
-    if (!text) return;
-    const lowered = text.toLowerCase();
-    let reply = 'I hear you. Try asking me to plan a project or look for a note.';
-    let log = 'memory.append(message)';
-    if (lowered.includes('plan') || lowered.includes('organize')) {
-      reply = 'A tiny plan: 1. sketch the screen, 2. make one interaction work, 3. test it on your phone.';
-      log = 'reasoning · split goal into steps';
-    } else if (lowered.includes('note') || lowered.includes('search')) {
-      reply = 'I found one note: “todo: sketch a tiny timer”. That came from the local mock notes.';
-      log = 'tool call · search_notes("todo")';
-    } else if (lowered.includes('weather')) {
-      reply = 'The weather tool is a mock here, so it stays safely offline. You could wire in a local fixture next.';
-      log = 'tool call · mock_weather()';
-    }
-    setChat(old => [...old, { role: 'user', text }, { role: 'agent', text: reply }]);
-    setToolLog(old => [log, ...old].slice(0, 5));
-    setMessage('');
+
+  const buildProjectContext = () => {
+    const fileEntries = Object.entries(files);
+    const dumpedFiles = fileEntries.length
+      ? fileEntries.map(([name, content]) => `--- ${name} ---\n${content}`).join('\n\n')
+      : '(no files in project)';
+    const logs = consoleLines.length ? consoleLines.slice(-25).join('\n') : '(no console/error output yet)';
+    return [
+      `Project name: ${active?.name ?? 'Untitled'}`,
+      `Mode: ${active?.mode ?? 'unknown'}`,
+      `Active file: ${fileName}`,
+      `Console / errors:\n${logs}`,
+      `Files:\n${dumpedFiles}`,
+    ].join('\n\n');
   };
-  const resetChat = () => { setChat([{ role: 'agent', text: 'Fresh session. I am local-only and ready to help.' }]); setToolLog(['memory cleared · local session']); };
+
+  const sendMessage = async () => {
+    const text = message.trim();
+    if (!text || agentLoading) return;
+    const trimmedKey = apiKey.trim();
+    setMessage('');
+
+    if (!trimmedKey) {
+      setShowKeyInput(true);
+      setChat(old => [
+        ...old,
+        { role: 'user', text },
+        { role: 'agent', text: 'Paste your Gemini API key above first so I can read your code and answer.' },
+      ]);
+      return;
+    }
+
+    setChat(old => [...old, { role: 'user', text }]);
+    setAgentLoading(true);
+    setToolLog(old => [`gemini · read ${Object.keys(files).length} file(s)`, ...old].slice(0, 5));
+
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(trimmedKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [
+                {
+                  text: 'You are Pocket Agent inside Pocket Code Studio on a mobile phone. Inspect the user project files and console/error output. Explain bugs clearly and concisely, and when giving code to apply, include a clean fenced code block.',
+                },
+              ],
+            },
+            contents: [
+              {
+                role: 'user',
+                parts: [{ text: `${buildProjectContext()}\n\nUser question:\n${text}` }],
+              },
+            ],
+          }),
+        }
+      );
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data?.error?.message || `Gemini request failed (${response.status})`);
+      }
+
+      const reply =
+        data?.candidates?.[0]?.content?.parts
+          ?.map((part: { text?: string }) => part.text ?? '')
+          .join('')
+          .trim() || 'No response returned.';
+
+      const codeBlock = extractCodeBlock(reply);
+      setChat(old => [...old, { role: 'agent', text: reply, appliedCode: codeBlock ?? undefined }]);
+      setToolLog(old => [`gemini-2.5-flash · replied`, ...old].slice(0, 5));
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Could not reach Gemini API.';
+      setChat(old => [...old, { role: 'agent', text: `Error: ${errMsg}` }]);
+      setToolLog(old => [`gemini · error`, ...old].slice(0, 5));
+    } finally {
+      setAgentLoading(false);
+    }
+  };
+
+  const applySnippetToFile = (code: string) => {
+    if (!active) {
+      setToast('Open a project first');
+      return;
+    }
+    updateFileContent(fileName, code);
+    setScreen('code');
+    setPythonView('console');
+    setToast(`Applied code to ${fileName}`);
+  };
+
+  const resetChat = () => {
+    setChat([{ role: 'agent', text: 'Fresh session. Add your Gemini API key if needed and ask about your code.' }]);
+    setToolLog(['memory cleared · project context linked']);
+  };
   const makeSrcDoc = () => webPreview;
 
   return (
     <main className={`studio${keyboardOpen ? ' keyboard-open' : ''}`}>
       <div className="studio-shell">
         <header className="topbar">
-          <div className="brand"><div className="brand-mark"><Braces size={18} /></div><div><div className="brand-name">Pocket Code</div><div className="brand-sub">studio · local only</div></div></div>
+          <div className="brand"><div className="brand-mark"><Braces size={18} /></div><div><div className="brand-name">Pocket Code</div><div className="brand-sub">studio · gemini enabled</div></div></div>
           {active && <button className="icon-button" aria-label="Return to projects" data-testid="projects-home" onClick={() => { setScreen('projects'); setActiveId(null); }}><FolderOpen size={19} /></button>}
         </header>
 
@@ -292,7 +397,7 @@ function App() {
               </div>
               <div className="symbol-dock" aria-label="Code symbols">{['{', '}', '[', ']', '(', ')', '<', '>', '/', '=', ':', ';', '"', "'", '_'].map((symbol, index) => <button key={`${symbol}-${index}`} className="symbol-button" data-testid={`symbol-${index}`} aria-label={`Insert ${symbol}`} onClick={() => insertText(symbol)}>{symbol}</button>)}<button className="symbol-button wide" data-testid="insert-tab" onClick={() => insertText('    ')}>Tab</button><button className="symbol-button wide" data-testid="undo-edit" onClick={undo}><Undo2 size={14} /> Undo</button></div>
               <div className="editor-actions"><button className="action-secondary" data-testid="export-file" onClick={exportFile}><Download size={15} /> Export file</button><button className="action-primary" data-testid="run-code" onClick={run}><Play size={15} fill="currentColor" /> {isPython ? 'Run Python' : 'Run / Preview'}</button></div>
-              {isPython && <div className="section-heading"><h2>Agent patterns</h2><span className="tiny-label">offline demo</span></div>}
+              {isPython && <div className="section-heading"><h2>Agent patterns</h2><span className="tiny-label">gemini + context</span></div>}
               {isPython && <button className="action-secondary" style={{ width: '100%' }} data-testid="open-agent-sim" onClick={() => { setPythonView('agent'); setScreen('code'); }}>Open Agent Simulator <ChevronRight size={15} /></button>}
             </>}
             {screen === 'console' && !isPython && <div className="console-box" data-testid="console-output"><div className="console-heading"><span><Terminal size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />Web console</span><button className="back-link" data-testid="clear-web-console" onClick={() => setConsoleLines([])}>Clear</button></div>
@@ -304,10 +409,62 @@ function App() {
               <div className="editor-actions"><button className="action-secondary" data-testid="back-to-code" onClick={() => setScreen('code')}><Code2 size={15} /> Back to code</button><button className="action-primary" data-testid="run-python-console" onClick={() => void runPython()}><Play size={15} fill="currentColor" /> Run script</button></div>
             </div>}
             {isPython && pythonView === 'agent' && screen === 'code' && <div className="sim-card" data-testid="agent-simulator">
-              <div className="sim-head"><div className="sim-avatar"><Bot size={18} /></div><div><strong>Pocket agent</strong><small>Mock chat · nothing leaves this device</small></div><button className="icon-button" data-testid="reset-chat" aria-label="Reset chat" onClick={resetChat}><RotateCw size={15} /></button></div>
-              <div className="chat-log" aria-live="polite">{chat.map((line, index) => <div key={index} className={`chat-bubble ${line.role === 'user' ? 'user' : ''}`}>{line.text}</div>)}</div>
-              <div className="chat-compose"><input className="chat-input" data-testid="agent-message" value={message} onChange={event => setMessage(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') sendMessage(); }} placeholder="Ask it to plan or find a note…" /><button className="send-button" data-testid="send-agent-message" aria-label="Send message" onClick={sendMessage}><Send size={16} /></button></div>
-              <div className="tool-log"><div className="tool-log-title">Memory & tool log</div>{toolLog.map((item, index) => <div className="tool-entry" key={`${item}-${index}`}><span>{item}</span><span className="tool-tag">local</span></div>)}</div>
+              <div className="sim-head" style={{ justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div className="sim-avatar"><Sparkles size={18} /></div>
+                  <div>
+                    <strong>Pocket agent</strong>
+                    <small>{apiKey.trim() ? `Gemini connected · reads ${Object.keys(files).length} file(s)` : 'Add Gemini API key to connect'}</small>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <button className="icon-button" data-testid="toggle-api-key" aria-label="Toggle Gemini API key" onClick={() => setShowKeyInput(v => !v)}><KeyRound size={15} /></button>
+                  <button className="icon-button" data-testid="reset-chat" aria-label="Reset chat" onClick={resetChat}><RotateCw size={15} /></button>
+                </div>
+              </div>
+              {showKeyInput && (
+                <div style={{ marginTop: 10 }}>
+                  <input
+                    type="password"
+                    className="chat-input"
+                    data-testid="gemini-api-key-input"
+                    style={{ width: '100%', height: 38, fontSize: 13 }}
+                    placeholder="Paste Gemini API key (saved on device)"
+                    value={apiKey}
+                    onChange={event => setApiKey(event.target.value)}
+                  />
+                </div>
+              )}
+              <div className="chat-log" aria-live="polite">
+                {chat.map((line, index) => (
+                  <div key={index} className={`chat-bubble ${line.role === 'user' ? 'user' : ''}`}>
+                    <div>{line.text}</div>
+                    {line.role === 'agent' && line.appliedCode && (
+                      <button
+                        type="button"
+                        className="action-primary"
+                        style={{ height: 30, marginTop: 8, padding: '0 10px', fontSize: 11 }}
+                        onClick={() => applySnippetToFile(line.appliedCode!)}
+                      >
+                        Apply code to {fileName}
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {agentLoading && <div className="chat-bubble">Reading {fileName} & console…</div>}
+              </div>
+              <div className="chat-compose">
+                <input
+                  className="chat-input"
+                  data-testid="agent-message"
+                  value={message}
+                  onChange={event => setMessage(event.target.value)}
+                  onKeyDown={event => { if (event.key === 'Enter') void sendMessage(); }}
+                  placeholder="Ask what's broken or to fix code…"
+                />
+                <button className="send-button" data-testid="send-agent-message" aria-label="Send message" disabled={agentLoading} onClick={() => void sendMessage()}><Send size={16} /></button>
+              </div>
+              <div className="tool-log"><div className="tool-log-title">Memory & tool log</div>{toolLog.map((item, index) => <div className="tool-entry" key={`${item}-${index}`}><span>{item}</span><span className="tool-tag">context</span></div>)}</div>
             </div>}
           </section>
         )}
