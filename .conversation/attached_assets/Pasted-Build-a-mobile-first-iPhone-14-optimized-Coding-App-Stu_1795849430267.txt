@@ -1,0 +1,22 @@
+Build a mobile-first, iPhone 14-optimized Coding & App Studio as a standalone static web app (using Vite + React or plain HTML/CSS/JS—do NOT add any Express backend, Node server, Replit Auth, or Replit Database so it deploys cleanly as a static site on Vercel).
+
+iPhone 14 & Native App Feel:
+* Configure viewport-fit=cover, apple-mobile-web-app-capable="yes", apple-mobile-web-app-status-bar-style="black-translucent", a valid manifest.json with an app icon, and proper CSS env(safe-area-inset-*) padding so it feels like a native iOS app when added to the Home Screen, with zero horizontal scrolling or accidental zoom (keep all code inputs at 16px font size so iOS doesn't auto-zoom when typing).
+* Do NOT use a desktop side-by-side split screen. Use a clean bottom navigation bar with Projects, Code, and Console, plus a prominent Run / Preview button.
+* When I tap Run / Preview, slide open a full-screen mobile preview modal fitted to my iPhone 14 viewport, with a clean top header to close back to the editor or reload the preview.
+
+Coding & AI Agent Features:
+1. Support two project modes: Web App (HTML/CSS/JS live preview inside a sandboxed iframe) and Python & AI Agent (running Python directly in the browser via Pyodide).
+2. In Python/Agent mode, include a built-in Agent Simulator tab alongside the console—with a mock chat interface and a live Memory & Tool Log panel—plus preloaded starter templates (a basic rule-based AI agent loop, a mock tool-calling agent, and a blank script) so I can code and test agents without needing an external API.
+3. Add a sticky, touch-friendly custom symbol bar right above the iOS keyboard with quick-tap keys for { } [ ] ( ) < > / = : ; " ' _ and Tab (4 spaces) / Undo.
+4. Save all projects and files automatically to localStorage, and include a one-tap Export File button.
+
+Deployment Prep:
+* Include a vercel.json file configured for static SPA routing so it deploys on Vercel with zero extra setup.
+* Once the app is built and working, help me connect this workspace to my GitHub account and push the code to a new repository.
+Build this app so that dependency installation and production builds succeed cleanly on Cloudflare builds without lockfile or workspace config mismatches:
+
+1. Keep `package.json`, `pnpm-workspace.yaml` (if using workspaces, catalogs, or overrides), and `pnpm-lock.yaml` completely aligned with a consistent `pnpm` version (set `"packageManager"` in root `package.json`).
+2. Avoid mismatched pnpm settings, unaligned catalogs/overrides, or missing workspace files so `pnpm install --frozen-lockfile` passes in CI/Cloudflare build environments.
+3. Configure clear, tested build and output settings for the web/Worker build so it builds cleanly from a fresh install.
+4. Once built, show me the exact install command, build command, and output directory to enter in Cloudflare.

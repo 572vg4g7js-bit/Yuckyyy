@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Pocket Code Studio"
+description = "A mobile-first browser coding studio for building web previews and experimenting with Python agents, with automatic local saving and static hosting support."
+version = "1.0.0"
+id = "artifacts/mobile-code-studio"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 22965
+
+[services.development]
+run = "pnpm --filter @workspace/mobile-code-studio run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/mobile-code-studio", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/mobile-code-studio/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "22965"
+BASE_PATH = "/"
